@@ -264,6 +264,16 @@ namespace CodexReconnect {
                 throw new RepairFailure("已安装的官方后端与当前运行位置不符，或此布局暂未支持。请打开目标商店版再试。");
             return trusted;
         }
+        internal static string SelectStandaloneBackend(string verifiedExe,IEnumerable<string> running) {
+            if (String.IsNullOrWhiteSpace(verifiedExe) || !Path.IsPathRooted(verifiedExe))
+                throw new RepairFailure("未能确认官方商店安装包或已签名独立版后端。请核对目标 Codex 安装。");
+            string trusted=Path.GetFullPath(verifiedExe);
+            var candidates=new HashSet<string>(running,StringComparer.OrdinalIgnoreCase);
+            if (!File.Exists(trusted) || (File.GetAttributes(trusted)&FileAttributes.ReparsePoint)!=0 ||
+                (candidates.Count>0 && !candidates.Contains(trusted)))
+                throw new RepairFailure("已安装的官方独立版后端与当前运行位置不符，或路径存在重解析点。请核对目标安装后再试。");
+            return trusted;
+        }
         static string FindBackend() {
             string shell=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),@"WindowsPowerShell\v1.0\powershell.exe");
             string lookup="-NoLogo -NoProfile -NonInteractive -Command \""
@@ -279,10 +289,19 @@ namespace CodexReconnect {
                 using (process) {
                     try {
                         string path=process.MainModule.FileName;
-                        if (Regex.IsMatch(path,@"\\resources\\(?:[^\\]+\\)*codex\.exe$",RegexOptions.IgnoreCase)) running.Add(path);
+                        if (Regex.IsMatch(path,@"(?:\\resources\\(?:[^\\]+\\)*|\\OpenAI\\Codex\\bin\\)codex\.exe$",RegexOptions.IgnoreCase)) running.Add(path);
                     } catch (System.ComponentModel.Win32Exception) {} catch (InvalidOperationException) {}
                 }
             }
+            if (!String.IsNullOrWhiteSpace(location)) return SelectBackend(location,running);
+            string standaloneLookup="-NoLogo -NoProfile -NonInteractive -Command \""
+                +"$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; "
+                +"$p=Join-Path $env:LOCALAPPDATA 'Programs\\OpenAI\\Codex\\bin\\codex.exe'; "
+                +"if (Test-Path -LiteralPath $p -PathType Leaf) { "
+                +"$sig=Get-AuthenticodeSignature -LiteralPath $p; "
+                +"if ($sig.Status -eq 'Valid' -and $sig.SignerCertificate -and $sig.SignerCertificate.Subject -match 'O=\"?OpenAI') { $p } }\"";
+            string standalone=Exec(shell,standaloneLookup,0).Trim();
+            if (!String.IsNullOrWhiteSpace(standalone)) return SelectStandaloneBackend(standalone,running);
             return SelectBackend(location,running);
         }
         static string Exec(string exe,string args,int port) {

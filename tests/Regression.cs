@@ -164,6 +164,19 @@ internal static class Regression {
             Assert(CodexReconnect.Program.SelectBackend(directory,new[]{official,other})==official,"wrong package");
             Assert(CodexReconnect.Program.SelectBackend(directory,new string[0])==official,"installed fallback");
         });
+        Case("verified standalone backend fallback respects running process match",()=>{
+            var standalone=Path.Combine(directory,@"standalone\bin\codex.exe");
+            Directory.CreateDirectory(Path.GetDirectoryName(standalone)); File.WriteAllText(standalone,"fixture");
+            string other=Path.Combine(directory,@"other\bin\codex.exe");
+            bool rejectedEmpty=false;
+            try { CodexReconnect.Program.SelectStandaloneBackend("",new string[0]); } catch (RepairFailure) { rejectedEmpty=true; }
+            Assert(rejectedEmpty,"empty standalone accepted");
+            bool rejectedMismatch=false;
+            try { CodexReconnect.Program.SelectStandaloneBackend(standalone,new[]{other}); } catch (RepairFailure) { rejectedMismatch=true; }
+            Assert(rejectedMismatch,"mismatched running backend accepted");
+            Assert(CodexReconnect.Program.SelectStandaloneBackend(standalone,new string[0])==standalone,"standalone fallback");
+            Assert(CodexReconnect.Program.SelectStandaloneBackend(standalone,new[]{standalone})==standalone,"standalone match");
+        });
         Case("filesystem exception text stays private",()=>{
             var error=new IOException("fixture-private-path");
             string shown=CodexReconnect.Program.FailureMessage("测试",error);
